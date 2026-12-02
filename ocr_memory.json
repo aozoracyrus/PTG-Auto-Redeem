@@ -1972,5 +1972,25 @@
 "sem_hit": false,
 "sem_declared_none": true,
 "channel_avatar": "https://yt3.googleusercontent.com/7X1atgxpwS78elUDRzLo7W1n4ZwPBaH0s84701Ikjcs0VGwMJ71P6cBQHkIXrVCwqyktLMMHMA=s900-c-k-c0x00ffffff-no-rj"
+},
+"m8zhhu_v9Us": {
+"video_id": "m8zhhu_v9Us",
+"thumb": "https://i.ytimg.com/vi/m8zhhu_v9Us/hq720.jpg?sqp=-oaymwE2CNAFEJQDSFXyq4qpAygIARUAAIhCGAFwAcABBvABAfgB_gmAAtAFigIMCAAQARhiIGIoYjAP&rs=AOn4CLCCM63ya9f-W5gn1NnFb3jcWkGGSQ",
+"title": "PLAY TOGETHER VNG | NHẠC NỀN SỰ KIỆN MỚI LÀNG HỘP NHẠC PLAY TOGETHER 1 phút,",
+"video_url": "https://www.youtube.com/watch?v=m8zhhu_v9Us",
+"recipes_used": [],
+"reads": {},
+"raw": " | PLAY TOGETHER VNG LÀNG HỘP NHẠC 1:26 1:38",
+"tried": [],
+"tries": 0,
+"alerts": 0,
+"done": "no_keyword",
+"pinged": false,
+"gemini_done": true,
+"pending_since": null,
+"gemini_model": "gemini-3.5-flash-lite",
+"sem_hit": false,
+"sem_declared_none": true,
+"channel_avatar": "https://yt3.googleusercontent.com/7X1atgxpwS78elUDRzLo7W1n4ZwPBaH0s84701Ikjcs0VGwMJ71P6cBQHkIXrVCwqyktLMMHMA=s900-c-k-c0x00ffffff-no-rj"
 }
 }
