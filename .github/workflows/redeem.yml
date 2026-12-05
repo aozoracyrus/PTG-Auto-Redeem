@@ -29,11 +29,10 @@ jobs:
       TEST_CODE:        ""
 
       # ===== DEADLINE (sửa bug "chạy 6h rồi tự ngắt") =====
-      # JOB_START_EPOCH ghi ở step ĐẦU TIÊN -> main.py tính deadline trừ hao phút cài đặt.
       JOB_TIMEOUT_MINUTES:  "360"   # phải khớp timeout-minutes ở trên
-      SHUTDOWN_RESERVE_SEC: "180"   # dự phòng commit + push + exit
-      LOOP_RESERVE_SEC:     "90"    # ngưỡng dừng nhận việc mới
-      TASK_RESERVE_SEC:     "45"    # ngưỡng dừng giữa các ID
+      SHUTDOWN_RESERVE_SEC: "180"
+      LOOP_RESERVE_SEC:     "90"
+      TASK_RESERVE_SEC:     "45"
 
       OCR_MODE:         "auto"
       OCR_ENGINE:       "auto"
@@ -68,7 +67,6 @@ jobs:
       YT_API_KEY:       ${{ secrets.YT_API_KEY }}
       OCR_PING_USER:    ${{ secrets.OCR_PING_USER }}
     steps:
-      # STEP ĐẦU TIÊN: ghi mốc bắt đầu job (tính cả phút cài đặt vào ngân sách thời gian).
       - name: Ghi mốc bắt đầu job
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
 
@@ -112,15 +110,17 @@ jobs:
         id: run
         run: python src/main.py
 
-      # SỬA BUG CHUỖI ĐỨT: trigger CHẠY CẢ KHI CÓ LỖI (trừ khi Cancel tay).
-      # !cancelled() = true khi job success HOẶC failure, false chỉ khi bạn Cancel.
-      - name: Trigger next run (self-chain 24/7, kể cả lỗi tạm thời)
-        if: ${{ !cancelled() }}
+      # ÉP CHUỖI SỐNG: always() = chạy cả success / failure(đỏ) / cancelled(xám).
+      # steps.run.conclusion != 'skipped' = chặn crash-loop khi chính setup hỏng
+      #   (checkout/deps fail -> Run loop skipped -> không chain, lỗi repo-level cần người).
+      # Kill-switch: đặt repo variable CHAIN_ENABLED = false để dừng cả trigger lẫn watchdog.
+      - name: Trigger next run (self-chain 24/7, ép chạy kể cả đỏ/xám)
+        if: ${{ always() && vars.CHAIN_ENABLED != 'false' && steps.run.conclusion != 'skipped' }}
         env:
           GH_TOKEN: ${{ secrets.PAT_TOKEN || github.token }}
         run: |
           gh workflow run "$WORKFLOW_FILE" --ref "${GITHUB_REF_NAME:-main}"
-          echo ">> đã self-trigger run kế tiếp (ref=${GITHUB_REF_NAME:-main})"
+          echo ">> đã self-trigger run kế tiếp (kết quả run này: ${{ steps.run.conclusion }})"
 
       - name: Upload screenshots on failure
         if: always()
