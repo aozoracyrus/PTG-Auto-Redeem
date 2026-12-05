@@ -1,0 +1,100 @@
+# WATCHDOG: nuôi chuỗi redeem 24/7 ĐỘC LẬP với thân run.
+# Vì sao cần: khi runner bị giết (OOM/mất liên lạc/timeout), KHÔNG step nào trong run đó
+#   kịp chạy kể cả if: always() -> chuỗi đứt im lặng (đúng ca #205). Watchdog là cron riêng,
+#   mỗi 10 phút hỏi "còn run redeem nào sống không?"; nếu không và run cuối đã kết thúc quá
+#   GAP_MINUTES -> tự spawn. Circuit breaker: 3 run liên tiếp chết nhanh (<10') -> DỪNG nuôi
+#   + in cảnh báo cần người (chống crash-loop đốt run).
+# Kill-switch: repo variable CHAIN_ENABLED = false.
+name: Watchdog (nuôi chuỗi redeem 24/7)
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: ptg-watchdog
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ secrets.PAT_TOKEN || github.token }}
+      TARGET_WORKFLOW: "redeem.yml"
+      GAP_MINUTES: "15"
+    steps:
+      - name: Kiểm tra chuỗi redeem còn sống không
+        id: wd
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, time
+          from datetime import datetime
+
+          wf  = os.environ["TARGET_WORKFLOW"]
+          gap = int(os.environ["GAP_MINUTES"]) * 60
+          out = os.environ["GITHUB_OUTPUT"]
+
+          def write(k, v):
+              with open(out, "a", encoding="utf-8") as f:
+                  f.write(f"{k}={v}\n")
+
+          def ts(s):
+              return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+
+          r = subprocess.run(
+              ["gh", "run", "list", "--workflow", wf, "--limit", "10",
+               "--json", "status,conclusion,createdAt,updatedAt"],
+              capture_output=True, text=True)
+          runs = json.loads(r.stdout or "[]")
+
+          active = [x for x in runs if x["status"] in
+                    ("in_progress", "queued", "waiting", "requested", "pending")]
+          if active:
+              print(f"Chuỗi đang sống: {len(active)} run in_progress/queued -> không spawn.")
+              write("spawn", "0"); raise SystemExit(0)
+
+          concluded = [x for x in runs if x["status"] == "completed"]
+          if not concluded:
+              print("Chưa có run redeem nào -> spawn run đầu.")
+              write("spawn", "1"); raise SystemExit(0)
+
+          # Circuit breaker: >=3 run liên tiếp chết nhanh (<10') -> dừng, cần người sửa.
+          fast_fail = 0
+          for x in concluded:
+              try:
+                  dur = ts(x["updatedAt"]) - ts(x["createdAt"])
+              except Exception:
+                  dur = 10**9
+              if x["conclusion"] in ("failure", "cancelled", "timed_out") and dur < 600:
+                  fast_fail += 1
+              else:
+                  break
+          if fast_fail >= 3:
+              print(f"CẢNH BÁO: {fast_fail} run liên tiếp chết nhanh (<10') -> "
+                    f"circuit breaker, KHÔNG spawn. Cần người xem log.")
+              write("spawn", "0"); raise SystemExit(0)
+
+          last = concluded[0]
+          age = time.time() - ts(last["updatedAt"])
+          print(f"Run cuối: conclusion={last['conclusion']}, cách nay {int(age // 60)} phút.")
+          if age >= gap:
+              print(f"Khoảng trống >= {gap // 60} phút và không run nào sống -> NUÔI CHUỖI.")
+              write("spawn", "1")
+          else:
+              print("Run cuối vừa kết thúc (<_gap) -> trigger trong run có thể đã spawn; bỏ qua.")
+              write("spawn", "0")
+          PY
+
+      - name: Spawn run redeem
+        if: ${{ steps.wd.outputs.spawn == '1' && vars.CHAIN_ENABLED != 'false' }}
+        env:
+          GH_TOKEN: ${{ secrets.PAT_TOKEN || github.token }}
+        run: |
+          gh workflow run "$TARGET_WORKFLOW" --ref "${GITHUB_REF_NAME:-main}"
+          echo ">> watchdog đã spawn run redeem (ref=${GITHUB_REF_NAME:-main})."
