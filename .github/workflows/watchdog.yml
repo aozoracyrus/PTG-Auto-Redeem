@@ -1,10 +1,8 @@
 # WATCHDOG: nuôi chuỗi redeem 24/7 ĐỘC LẬP với thân run.
-# Vì sao cần: khi runner bị giết (OOM/mất liên lạc/timeout), KHÔNG step nào trong run đó
-#   kịp chạy kể cả if: always() -> chuỗi đứt im lặng (đúng ca #205). Watchdog là cron riêng,
-#   mỗi 10 phút hỏi "còn run redeem nào sống không?"; nếu không và run cuối đã kết thúc quá
-#   GAP_MINUTES -> tự spawn. Circuit breaker: 3 run liên tiếp chết nhanh (<10') -> DỪNG nuôi
-#   + in cảnh báo cần người (chống crash-loop đốt run).
-# Kill-switch: repo variable CHAIN_ENABLED = false.
+# FIX LỖI "not a git repository": watchdog KHÔNG checkout (để nhẹ) nên `gh` không tự suy ra
+#   repo từ git remote như bên redeem.yml. Đặt GH_REPO = github.repository ở cấp job ->
+#   MỌI lệnh gh (kể cả trong python subprocess) đều biết repo. Kèm --repo ở step spawn
+#   làm chốt kép. Step check giờ cũng fail-loud nếu gh lỗi (không còn coi rỗng = "chưa có run").
 name: Watchdog (nuôi chuỗi redeem 24/7)
 
 on:
@@ -26,6 +24,8 @@ jobs:
     timeout-minutes: 5
     env:
       GH_TOKEN: ${{ secrets.PAT_TOKEN || github.token }}
+      # FIX: cho gh biết repo dù không checkout. Thiếu dòng này = "not a git repository".
+      GH_REPO: ${{ github.repository }}
       TARGET_WORKFLOW: "redeem.yml"
       GAP_MINUTES: "15"
     steps:
@@ -51,6 +51,11 @@ jobs:
               ["gh", "run", "list", "--workflow", wf, "--limit", "10",
                "--json", "status,conclusion,createdAt,updatedAt"],
               capture_output=True, text=True)
+          if r.returncode != 0:
+              # FAIL-LOUD: gh lỗi thì KHÔNG được coi là "chưa có run" (sẽ spawn mù).
+              print("GH LỖI (không đọc được danh sách run):", (r.stderr or "").strip()[:300])
+              write("spawn", "0")
+              raise SystemExit(1)
           runs = json.loads(r.stdout or "[]")
 
           active = [x for x in runs if x["status"] in
@@ -87,7 +92,7 @@ jobs:
               print(f"Khoảng trống >= {gap // 60} phút và không run nào sống -> NUÔI CHUỖI.")
               write("spawn", "1")
           else:
-              print("Run cuối vừa kết thúc (<_gap) -> trigger trong run có thể đã spawn; bỏ qua.")
+              print("Run cuối vừa kết thúc (< gap) -> trigger trong run có thể đã spawn; bỏ qua.")
               write("spawn", "0")
           PY
 
@@ -95,6 +100,8 @@ jobs:
         if: ${{ steps.wd.outputs.spawn == '1' && vars.CHAIN_ENABLED != 'false' }}
         env:
           GH_TOKEN: ${{ secrets.PAT_TOKEN || github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          gh workflow run "$TARGET_WORKFLOW" --ref "${GITHUB_REF_NAME:-main}"
-          echo ">> watchdog đã spawn run redeem (ref=${GITHUB_REF_NAME:-main})."
+          # --repo = chốt kép (dù GH_REPO đã set ở job) -> không còn phụ thuộc git remote.
+          gh workflow run "$TARGET_WORKFLOW" --repo "$GH_REPO" --ref "${GITHUB_REF_NAME:-main}"
+          echo ">> watchdog đã spawn run redeem (repo=$GH_REPO, ref=${GITHUB_REF_NAME:-main})."
