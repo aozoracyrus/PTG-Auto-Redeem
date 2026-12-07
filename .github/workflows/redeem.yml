@@ -119,9 +119,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.PAT_TOKEN || github.token }}
         run: |
-          gh workflow run "$WORKFLOW_FILE" --ref "${GITHUB_REF_NAME:-main}"
+          gh workflow run "$WORKFLOW_FILE" --repo "$GITHUB_REPOSITORY" --ref "${GITHUB_REF_NAME:-main}"
           echo ">> đã self-trigger run kế tiếp (kết quả run này: ${{ steps.run.conclusion }})"
-
       - name: Upload screenshots on failure
         if: always()
         uses: actions/upload-artifact@v4
